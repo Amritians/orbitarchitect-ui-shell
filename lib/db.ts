@@ -9,14 +9,20 @@ import { awsCredentialsProvider } from "@vercel/functions/oidc"
 import type { AnalysisResult, ChatMessage } from "./types"
 
 // ── Client ────────────────────────────────────────────────────────────────────
+//
+// The Amazon DynamoDB integration injects env vars prefixed with `AWS_DYNAMODB_`.
+// Fall back to the unprefixed names so this also works if vars are set manually.
 
-const TABLE = process.env.DYNAMODB_TABLE_NAME!
+const REGION = process.env.AWS_DYNAMODB_AWS_REGION ?? process.env.AWS_REGION
+const ROLE_ARN = process.env.AWS_DYNAMODB_AWS_ROLE_ARN ?? process.env.AWS_ROLE_ARN
+const TABLE =
+  process.env.AWS_DYNAMODB_DYNAMODB_TABLE_NAME ?? process.env.DYNAMODB_TABLE_NAME
 
 const rawClient = new DynamoDBClient({
-  region: process.env.AWS_REGION,
+  region: REGION,
   credentials: awsCredentialsProvider({
-    roleArn: process.env.AWS_ROLE_ARN!,
-    clientConfig: { region: process.env.AWS_REGION },
+    roleArn: ROLE_ARN!,
+    clientConfig: { region: REGION },
   }),
 })
 
