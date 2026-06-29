@@ -180,6 +180,14 @@ export default function Page() {
                   m.id === assistantId ? { ...m, content: accumulated } : m
                 )
               )
+            } else if (parsed?.type === "error" && parsed.errorText) {
+              // Surface server-side stream errors (e.g. AI Gateway issues)
+              accumulated = parsed.errorText
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId ? { ...m, content: accumulated } : m
+                )
+              )
             }
           } catch {
             // skip malformed SSE chunks
