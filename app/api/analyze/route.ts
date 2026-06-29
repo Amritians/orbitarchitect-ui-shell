@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { generateText } from "ai"
 import { groq } from "@ai-sdk/groq"
 import { analyzeRepo } from "@/lib/github"
-import { saveAnalysis, getAnalysisByRepoId } from "@/lib/db"
+import { saveAnalysis, saveProjectIndex, getAnalysisByRepoId } from "@/lib/db"
 
 // Replace the deterministic summary with an LLM-written narrative,
 // grounded in the metrics we extracted from GitHub. Falls back to the
@@ -53,9 +53,10 @@ export async function POST(req: NextRequest) {
     const [, owner, repo] = match
     const repoId = `${owner}-${repo}`
 
-    // Return cached analysis if it exists
+    // Return cached analysis if it exists (and ensure it's in the projects index)
     const cached = await getAnalysisByRepoId(repoId)
     if (cached) {
+      await saveProjectIndex(cached)
       return NextResponse.json(cached)
     }
 

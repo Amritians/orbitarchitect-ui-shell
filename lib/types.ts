@@ -41,3 +41,13 @@ export type ChatMessage = {
   content: string
   createdAt: number
 }
+
+// Lightweight record for the Projects list view
+export type ProjectSummary = {
+  analysisId: string
+  repoId: string
+  owner: string
+  name: string
+  techStack: string[]
+  createdAt: number
+}
