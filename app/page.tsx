@@ -8,10 +8,12 @@ import { ChatSection } from "@/components/chat-section"
 import { Button } from "@/components/ui/button"
 import type { AnalysisResult, ChatMessage } from "@/lib/types"
 import { AlertCircle, GitBranch, Loader2, Search } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { nanoid } from "nanoid"
 
 type Status = "empty" | "loading" | "error" | "loaded"
+
+const LAST_ANALYSIS_KEY = "orbit:lastAnalysisId"
 
 const SECTION_TITLES: Record<SectionId, string> = {
   overview: "Overview",
@@ -28,6 +30,38 @@ export default function Page() {
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isChatStreaming, setIsChatStreaming] = useState(false)
+  const restoredRef = useRef(false)
+
+  // Restore the last analysis + chat history after a page refresh.
+  useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
+
+    const lastId =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(LAST_ANALYSIS_KEY)
+        : null
+    if (!lastId) return
+
+    setStatus("loading")
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/analysis/${lastId}`)
+        if (!res.ok) {
+          window.localStorage.removeItem(LAST_ANALYSIS_KEY)
+          setStatus("empty")
+          return
+        }
+        const data = await res.json()
+        setAnalysis(data.analysis as AnalysisResult)
+        setMessages((data.messages ?? []) as ChatMessage[])
+        setRepoUrl(`https://github.com/${data.analysis.owner}/${data.analysis.name}`)
+        setStatus("loaded")
+      } catch {
+        setStatus("empty")
+      }
+    })()
+  }, [])
 
   async function handleAnalyze(e: React.FormEvent) {
     e.preventDefault()
@@ -63,6 +97,9 @@ export default function Page() {
       setAnalysis(data as AnalysisResult)
       setStatus("loaded")
       setActiveSection("overview")
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(LAST_ANALYSIS_KEY, data.analysisId)
+      }
     } catch (err: any) {
       setStatus("error")
       setErrorMessage(err?.message ?? "Network error. Please try again.")
@@ -248,7 +285,9 @@ export default function Page() {
                 {activeSection === "overview" && (
                   <OverviewSection analysis={analysis} />
                 )}
-                {activeSection === "architecture" && <ArchitectureSection />}
+                {activeSection === "architecture" && (
+                  <ArchitectureSection graphJson={analysis.graphJson} />
+                )}
                 {activeSection === "dependencies" && (
                   <DependenciesSection analysis={analysis} />
                 )}

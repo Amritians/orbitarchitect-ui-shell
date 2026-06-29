@@ -1,6 +1,37 @@
 import { NextRequest, NextResponse } from "next/server"
+import { generateText } from "ai"
 import { analyzeRepo } from "@/lib/github"
 import { saveAnalysis, getAnalysisByRepoId } from "@/lib/db"
+
+// Replace the deterministic summary with an LLM-written narrative,
+// grounded in the metrics we extracted from GitHub. Falls back to the
+// deterministic summary if the model call fails.
+async function generateNarrativeSummary(result: {
+  owner: string
+  name: string
+  techStack: string[]
+  riskFlags: { severity: string; text: string }[]
+  summary: string
+}): Promise<string> {
+  try {
+    const { text } = await generateText({
+      model: "anthropic/claude-sonnet-4.6",
+      system:
+        "You are a senior software architect. Write a concise, factual 2-3 sentence overview of a GitHub repository for an engineering audience. No marketing language, no bullet points, no headings.",
+      prompt: `Repository: ${result.owner}/${result.name}
+Detected tech stack: ${result.techStack.join(", ") || "unknown"}
+Risk flags: ${result.riskFlags.map((f) => `[${f.severity}] ${f.text}`).join("; ") || "none"}
+Raw metrics: ${result.summary}
+
+Write the overview now.`,
+    })
+    const trimmed = text.trim()
+    return trimmed || result.summary
+  } catch (err: any) {
+    console.error("[analyze] LLM summary failed, using deterministic:", err?.message ?? err)
+    return result.summary
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -29,6 +60,9 @@ export async function POST(req: NextRequest) {
 
     // Fetch + analyse via GitHub REST API
     const result = await analyzeRepo(owner, repo)
+
+    // Enhance the summary with an LLM narrative (grounded in extracted data)
+    result.summary = await generateNarrativeSummary(result)
 
     // Persist to DynamoDB
     await saveAnalysis(result)

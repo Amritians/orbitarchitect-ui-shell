@@ -1,4 +1,4 @@
-import type { AnalysisResult, RiskFlag } from "./types"
+import type { AnalysisResult, GraphData, GraphNode, GraphEdge, RiskFlag } from "./types"
 import { nanoid } from "nanoid"
 
 const BASE = "https://api.github.com"
@@ -163,6 +163,92 @@ function detectRiskFlags(
   return flags.slice(0, 8)
 }
 
+// ── Architecture graph ──────────────────────────────────────────────────────
+//
+// Builds a 2-level directory tree from the repo file paths:
+//   root → top-level dirs/files → notable second-level dirs
+// Positions are computed with a simple layered layout so React Flow can render
+// it immediately without an external layout engine.
+
+const IGNORE_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".github",
+  ".next",
+  "dist",
+  "build",
+  "coverage",
+  ".turbo",
+])
+
+function buildGraph(repoName: string, tree: string[]): GraphData {
+  const nodes: GraphNode[] = []
+  const edges: GraphEdge[] = []
+
+  const ROOT = "root"
+  nodes.push({
+    id: ROOT,
+    position: { x: 0, y: 0 },
+    data: { label: repoName, kind: "root" },
+  })
+
+  // Group paths by their top-level segment
+  const topLevel = new Map<string, { isDir: boolean; children: Set<string> }>()
+  for (const path of tree) {
+    const parts = path.split("/")
+    const head = parts[0]
+    if (IGNORE_DIRS.has(head)) continue
+    const isDir = parts.length > 1
+    if (!topLevel.has(head)) {
+      topLevel.set(head, { isDir, children: new Set() })
+    }
+    const entry = topLevel.get(head)!
+    if (isDir) {
+      entry.isDir = true
+      if (parts.length > 1 && parts[1]) entry.children.add(parts[1])
+    }
+  }
+
+  // Cap to keep the graph readable
+  const tops = [...topLevel.entries()]
+    .sort((a, b) => {
+      // Directories first, then alphabetical
+      if (a[1].isDir !== b[1].isDir) return a[1].isDir ? -1 : 1
+      return a[0].localeCompare(b[0])
+    })
+    .slice(0, 14)
+
+  const COL_GAP = 260
+  const ROW_GAP = 80
+  const topStartY = -((tops.length - 1) * ROW_GAP) / 2
+
+  tops.forEach(([name, info], i) => {
+    const id = `top:${name}`
+    const y = topStartY + i * ROW_GAP
+    nodes.push({
+      id,
+      position: { x: COL_GAP, y },
+      data: { label: name, kind: info.isDir ? "dir" : "file" },
+    })
+    edges.push({ id: `e:${ROOT}->${id}`, source: ROOT, target: id })
+
+    // Add up to 5 second-level children for directories
+    const children = [...info.children].sort().slice(0, 5)
+    const childStartY = y - ((children.length - 1) * (ROW_GAP * 0.55)) / 2
+    children.forEach((child, j) => {
+      const childId = `${id}/${child}`
+      nodes.push({
+        id: childId,
+        position: { x: COL_GAP * 2, y: childStartY + j * (ROW_GAP * 0.55) },
+        data: { label: child, kind: "dir" },
+      })
+      edges.push({ id: `e:${id}->${childId}`, source: id, target: childId })
+    })
+  })
+
+  return { nodes, edges }
+}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export async function analyzeRepo(
@@ -222,6 +308,8 @@ export async function analyzeRepo(
 
   const summary = `${repoMeta.full_name} is ${description} The primary languages are ${topLangs}. It has ${(repoMeta.stargazers_count ?? 0).toLocaleString()} stars and ${(repoMeta.forks_count ?? 0).toLocaleString()} forks. The repository contains ${tree.length.toLocaleString()} files across ${techStack.length} detected technologies.`
 
+  const graph = buildGraph(repo, tree)
+
   return {
     analysisId: nanoid(),
     repoId,
@@ -230,6 +318,7 @@ export async function analyzeRepo(
     summary,
     techStack,
     riskFlags,
+    graphJson: JSON.stringify(graph),
     createdAt: Date.now(),
   }
 }

@@ -59,10 +59,6 @@ Answer questions about this repository's architecture, dependencies, and code qu
       system: systemPrompt,
       messages: [...priorMessages, { role: "user", content }],
       abortSignal: req.signal,
-    })
-
-    return result.toUIMessageStreamResponse({
-      consumeSseStream: consumeStream,
       onFinish: async ({ text }) => {
         const assistantMessage: ChatMessage = {
           id: nanoid(),
@@ -72,6 +68,10 @@ Answer questions about this repository's architecture, dependencies, and code qu
         }
         await saveChatMessage(analysisId, assistantMessage)
       },
+    })
+
+    return result.toUIMessageStreamResponse({
+      consumeSseStream: consumeStream,
     })
   } catch (err: any) {
     console.error("[chat] error:", err?.message ?? err)

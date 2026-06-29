@@ -4,6 +4,24 @@ export type RiskFlag = {
   text: string
 }
 
+export type GraphNode = {
+  id: string
+  // React Flow position
+  position: { x: number; y: number }
+  data: { label: string; kind: "root" | "dir" | "file" }
+}
+
+export type GraphEdge = {
+  id: string
+  source: string
+  target: string
+}
+
+export type GraphData = {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+}
+
 export type AnalysisResult = {
   analysisId: string
   repoId: string
@@ -12,6 +30,8 @@ export type AnalysisResult = {
   summary: string
   techStack: string[]
   riskFlags: RiskFlag[]
+  // Stringified GraphData ({ nodes, edges }) for React Flow
+  graphJson: string
   createdAt: number
 }
 
