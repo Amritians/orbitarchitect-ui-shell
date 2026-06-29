@@ -1,316 +1,141 @@
 "use client"
 
-import { Sidebar, type SectionId } from "@/components/sidebar"
-import { OverviewSection } from "@/components/overview-section"
-import { ArchitectureSection } from "@/components/architecture-section"
-import { DependenciesSection } from "@/components/dependencies-section"
-import { ChatSection } from "@/components/chat-section"
-import { Button } from "@/components/ui/button"
-import type { AnalysisResult, ChatMessage } from "@/lib/types"
-import { AlertCircle, GitBranch, Loader2, Search } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
-import { nanoid } from "nanoid"
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { ParticleField } from "@/components/particle-field"
+import { useAuth } from "@/components/auth-provider"
+import { Network, GitBranch, MessageSquareText, ShieldAlert } from "lucide-react"
 
-type Status = "empty" | "loading" | "error" | "loaded"
-
-const LAST_ANALYSIS_KEY = "orbit:lastAnalysisId"
-
-const SECTION_TITLES: Record<SectionId, string> = {
-  overview: "Overview",
-  architecture: "Architecture",
-  dependencies: "Dependencies",
-  chat: "AI Chat",
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.99.66-2.26 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38Z"
+      />
+    </svg>
+  )
 }
 
-export default function Page() {
-  const [activeSection, setActiveSection] = useState<SectionId>("overview")
-  const [repoUrl, setRepoUrl] = useState("")
-  const [status, setStatus] = useState<Status>("empty")
-  const [errorMessage, setErrorMessage] = useState("")
-  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [isChatStreaming, setIsChatStreaming] = useState(false)
-  const restoredRef = useRef(false)
+const FEATURES = [
+  {
+    icon: Network,
+    title: "Architecture Maps",
+    text: "Interactive graphs of how a repository fits together.",
+  },
+  {
+    icon: ShieldAlert,
+    title: "Risk Insights",
+    text: "Surface dependency and structural risks automatically.",
+  },
+  {
+    icon: MessageSquareText,
+    title: "Grounded AI Chat",
+    text: "Ask questions answered from the actual codebase.",
+  },
+]
 
-  // Restore the last analysis + chat history after a page refresh.
+export default function LandingPage() {
+  const router = useRouter()
+  const { user, ready, signIn } = useAuth()
+  const [signingIn, setSigningIn] = useState(false)
+
+  // If already signed in, skip the landing page
   useEffect(() => {
-    if (restoredRef.current) return
-    restoredRef.current = true
+    if (ready && user) router.replace("/projects")
+  }, [ready, user, router])
 
-    const lastId =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem(LAST_ANALYSIS_KEY)
-        : null
-    if (!lastId) return
-
-    setStatus("loading")
-    ;(async () => {
-      try {
-        const res = await fetch(`/api/analysis/${lastId}`)
-        if (!res.ok) {
-          window.localStorage.removeItem(LAST_ANALYSIS_KEY)
-          setStatus("empty")
-          return
-        }
-        const data = await res.json()
-        setAnalysis(data.analysis as AnalysisResult)
-        setMessages((data.messages ?? []) as ChatMessage[])
-        setRepoUrl(`https://github.com/${data.analysis.owner}/${data.analysis.name}`)
-        setStatus("loaded")
-      } catch {
-        setStatus("empty")
-      }
-    })()
-  }, [])
-
-  async function handleAnalyze(e: React.FormEvent) {
-    e.preventDefault()
-    const trimmed = repoUrl.trim()
-
-    if (!/^https?:\/\/github\.com\/[^/]+\/[^/]+/.test(trimmed)) {
-      setStatus("error")
-      setErrorMessage(
-        "That doesn't look like a valid GitHub repository URL. Try https://github.com/owner/repo"
-      )
-      return
-    }
-
-    setStatus("loading")
-    setErrorMessage("")
-    setMessages([])
-
-    try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoUrl: trimmed }),
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        setStatus("error")
-        setErrorMessage(data?.error ?? "Analysis failed. Please try again.")
-        return
-      }
-
-      setAnalysis(data as AnalysisResult)
-      setStatus("loaded")
-      setActiveSection("overview")
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(LAST_ANALYSIS_KEY, data.analysisId)
-      }
-    } catch (err: any) {
-      setStatus("error")
-      setErrorMessage(err?.message ?? "Network error. Please try again.")
-    }
-  }
-
-  async function handleSend(content: string) {
-    if (!analysis || isChatStreaming) return
-
-    const now = Date.now()
-    const userMsg: ChatMessage = {
-      id: nanoid(),
-      role: "user",
-      content,
-      createdAt: now,
-    }
-
-    // Placeholder assistant message that will be filled by the stream
-    const assistantId = nanoid()
-    const assistantMsg: ChatMessage = {
-      id: assistantId,
-      role: "assistant",
-      content: "",
-      createdAt: now + 1,
-    }
-
-    setMessages((prev) => [...prev, userMsg, assistantMsg])
-    setIsChatStreaming(true)
-
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          analysisId: analysis.analysisId,
-          message: content,
-        }),
-      })
-
-      if (!res.ok || !res.body) {
-        const errData = await res.json().catch(() => ({}))
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? { ...m, content: errData?.error ?? "Something went wrong." }
-              : m
-          )
-        )
-        return
-      }
-
-      // Parse AI SDK v6 UIMessageStream SSE format
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let accumulated = ""
-      let buffer = ""
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split("\n")
-        buffer = lines.pop() ?? ""
-
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed.startsWith("data:")) continue
-          const data = trimmed.slice(5).trim()
-          if (data === "[DONE]") break
-          try {
-            const parsed = JSON.parse(data)
-            // AI SDK v6: { type: "text-delta", delta: "..." }
-            if (parsed?.type === "text-delta" && typeof parsed.delta === "string") {
-              accumulated += parsed.delta
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId ? { ...m, content: accumulated } : m
-                )
-              )
-            } else if (parsed?.type === "error" && parsed.errorText) {
-              // Surface server-side stream errors (e.g. AI Gateway issues)
-              accumulated = parsed.errorText
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId ? { ...m, content: accumulated } : m
-                )
-              )
-            }
-          } catch {
-            // skip malformed SSE chunks
-          }
-        }
-      }
-    } catch (err: any) {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantId
-            ? { ...m, content: "Network error. Please try again." }
-            : m
-        )
-      )
-    } finally {
-      setIsChatStreaming(false)
-    }
+  function handleSignIn() {
+    setSigningIn(true)
+    signIn()
+    router.push("/projects")
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
-      <Sidebar active={activeSection} onSelect={setActiveSection} />
+    <main className="relative flex min-h-screen flex-col overflow-hidden bg-background text-foreground">
+      {/* Animated background */}
+      <div className="absolute inset-0">
+        <ParticleField />
+        {/* Radial vignette to keep text legible */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,var(--color-background)_85%)]" />
+      </div>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        {/* Top bar */}
-        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-6">
-          <form
-            onSubmit={handleAnalyze}
-            className="flex w-full max-w-2xl items-center gap-2"
+      {/* Top bar */}
+      <header className="relative z-10 flex items-center gap-2 px-6 py-5">
+        <Network className="h-5 w-5 text-brand" />
+        <span className="text-sm font-semibold tracking-tight">
+          OrbitArchitect
+        </span>
+      </header>
+
+      {/* Hero */}
+      <section className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <div className="animate-fade-up flex flex-col items-center">
+          <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-xs font-medium text-muted-foreground backdrop-blur">
+            <GitBranch className="h-3.5 w-3.5 text-brand" />
+            Understand any codebase in orbit
+          </span>
+
+          <h1 className="max-w-3xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl">
+            Map, analyze, and converse with any GitHub repository
+          </h1>
+
+          <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+            OrbitArchitect ingests a repository and generates an interactive
+            architecture map, dependency risk analysis, and an AI assistant
+            grounded in the real source.
+          </p>
+
+          {/* Sign in */}
+          <button
+            type="button"
+            onClick={handleSignIn}
+            disabled={signingIn}
+            className="mt-9 inline-flex items-center gap-3 rounded-full border border-border bg-card px-6 py-3 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-md disabled:opacity-60"
           >
-            <div className="relative flex-1">
-              <GitBranch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/owner/repo"
-                className="h-10 w-full rounded-md border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </div>
-            <Button type="submit" disabled={status === "loading"}>
-              {status === "loading" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4" />
-              )}
-              Analyze Repository
-            </Button>
-          </form>
+            <GoogleIcon />
+            {signingIn ? "Signing in..." : "Sign in with Google"}
+          </button>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Demo mode — no real Google account required.
+          </p>
         </div>
 
-        {/* Content area */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          {status === "empty" && (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-muted-foreground">
-              <GitBranch className="h-10 w-10" />
-              <p className="text-base font-medium text-foreground">
-                Paste a GitHub URL to get started
-              </p>
-              <p className="max-w-sm text-sm leading-relaxed">
-                OrbitArchitect will analyze the repository and generate an
-                architecture map, risk insights, and an AI assistant grounded
-                in the codebase.
-              </p>
-            </div>
-          )}
-
-          {status === "loading" && (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
-              <Loader2 className="h-8 w-8 animate-spin text-[var(--color-brand)]" />
-              <p className="text-sm">Analyzing repository...</p>
-            </div>
-          )}
-
-          {status === "error" && (
-            <div className="flex flex-col gap-4">
+        {/* Feature row */}
+        <div className="stagger mt-16 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
+          {FEATURES.map((f) => {
+            const Icon = f.icon
+            return (
               <div
-                role="alert"
-                className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
+                key={f.title}
+                className="rounded-xl border border-border bg-card/70 p-5 text-left backdrop-blur transition-colors hover:border-brand/40"
               >
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium text-foreground">
-                    Analysis failed
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {errorMessage}
-                  </span>
-                </div>
+                <Icon className="h-5 w-5 text-brand" />
+                <h3 className="mt-3 text-sm font-semibold">{f.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {f.text}
+                </p>
               </div>
-            </div>
-          )}
-
-          {status === "loaded" && analysis && (
-            <div className="flex h-full flex-col">
-              <h1 className="mb-6 shrink-0 text-lg font-semibold tracking-tight text-foreground">
-                {SECTION_TITLES[activeSection]}
-                <span className="ml-2 text-sm font-normal text-muted-foreground">
-                  {analysis.owner}/{analysis.name}
-                </span>
-              </h1>
-
-              <div className="min-h-0 flex-1">
-                {activeSection === "overview" && (
-                  <OverviewSection analysis={analysis} />
-                )}
-                {activeSection === "architecture" && (
-                  <ArchitectureSection graphJson={analysis.graphJson} />
-                )}
-                {activeSection === "dependencies" && (
-                  <DependenciesSection analysis={analysis} />
-                )}
-                {activeSection === "chat" && (
-                  <ChatSection
-                    messages={messages}
-                    onSend={handleSend}
-                    isStreaming={isChatStreaming}
-                  />
-                )}
-              </div>
-            </div>
-          )}
+            )
+          })}
         </div>
-      </main>
-    </div>
+      </section>
+
+      <footer className="relative z-10 px-6 py-6 text-center text-xs text-muted-foreground">
+        Built for exploring software architecture.
+      </footer>
+    </main>
   )
 }

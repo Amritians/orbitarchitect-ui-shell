@@ -30,11 +30,11 @@ export function DependenciesSection({
         </span>
       </div>
 
-      <ul className="flex flex-col gap-2">
+      <ul className="stagger flex flex-col gap-2">
         {analysis.riskFlags.map((flag) => (
           <li
             key={flag.id}
-            className="flex items-start gap-3 rounded-lg border border-border bg-card p-4"
+            className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-sm"
           >
             <AlertTriangle
               className={cn("mt-0.5 h-4 w-4 shrink-0", SEVERITY_STYLES[flag.severity])}

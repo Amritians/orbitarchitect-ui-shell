@@ -6,7 +6,7 @@ import {
   QueryCommand,
 } from "@aws-sdk/lib-dynamodb"
 import { awsCredentialsProvider } from "@vercel/functions/oidc"
-import type { AnalysisResult, ChatMessage } from "./types"
+import type { AnalysisResult, ChatMessage, ProjectSummary } from "./types"
 
 // ── Client ────────────────────────────────────────────────────────────────────
 //
@@ -45,6 +45,12 @@ const META = "META"
 const msgSK = (createdAt: number, id: string) =>
   `MSG#${String(createdAt).padStart(16, "0")}#${id}`
 
+// Projects index: a single partition holding one lightweight row per analysis,
+// sorted by recency so the Projects page can list everything in one query.
+const PROJECTS_PK = "PROJECTS"
+const projectSK = (createdAt: number, id: string) =>
+  `${String(createdAt).padStart(16, "0")}#${id}`
+
 // ── Analyses ──────────────────────────────────────────────────────────────────
 
 export async function saveAnalysis(a: AnalysisResult): Promise<void> {
@@ -66,6 +72,42 @@ export async function saveAnalysis(a: AnalysisResult): Promise<void> {
         createdAt: a.createdAt,
       },
     })
+  )
+  // Write projects-list index record (lightweight summary)
+  await saveProjectIndex(a)
+}
+
+// Idempotent upsert of the projects-list index row. Safe to call on cache
+// hits so previously analyzed repos still appear on the Projects page.
+export async function saveProjectIndex(a: AnalysisResult): Promise<void> {
+  await db.send(
+    new PutCommand({
+      TableName: TABLE,
+      Item: {
+        PK: PROJECTS_PK,
+        SK: projectSK(a.createdAt, a.analysisId),
+        analysisId: a.analysisId,
+        repoId: a.repoId,
+        owner: a.owner,
+        name: a.name,
+        techStack: a.techStack,
+        createdAt: a.createdAt,
+      },
+    })
+  )
+}
+
+export async function listAnalyses(): Promise<ProjectSummary[]> {
+  const result = await db.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk",
+      ExpressionAttributeValues: { ":pk": PROJECTS_PK },
+      ScanIndexForward: false, // newest first
+    })
+  )
+  return ((result.Items ?? []) as any[]).map(
+    ({ PK: _pk, SK: _sk, ...item }) => item as ProjectSummary
   )
 }
 

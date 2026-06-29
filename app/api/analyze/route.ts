@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { generateText } from "ai"
+import { groq } from "@ai-sdk/groq"
 import { analyzeRepo } from "@/lib/github"
-import { saveAnalysis, getAnalysisByRepoId } from "@/lib/db"
+import { saveAnalysis, saveProjectIndex, getAnalysisByRepoId } from "@/lib/db"
 
 // Replace the deterministic summary with an LLM-written narrative,
 // grounded in the metrics we extracted from GitHub. Falls back to the
@@ -15,7 +16,7 @@ async function generateNarrativeSummary(result: {
 }): Promise<string> {
   try {
     const { text } = await generateText({
-      model: "anthropic/claude-sonnet-4.6",
+      model: groq("llama-3.3-70b-versatile"),
       system:
         "You are a senior software architect. Write a concise, factual 2-3 sentence overview of a GitHub repository for an engineering audience. No marketing language, no bullet points, no headings.",
       prompt: `Repository: ${result.owner}/${result.name}
@@ -52,9 +53,10 @@ export async function POST(req: NextRequest) {
     const [, owner, repo] = match
     const repoId = `${owner}-${repo}`
 
-    // Return cached analysis if it exists
+    // Return cached analysis if it exists (and ensure it's in the projects index)
     const cached = await getAnalysisByRepoId(repoId)
     if (cached) {
+      await saveProjectIndex(cached)
       return NextResponse.json(cached)
     }
 

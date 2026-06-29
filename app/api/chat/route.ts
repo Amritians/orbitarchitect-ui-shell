@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server"
 import { streamText, consumeStream } from "ai"
+import { groq } from "@ai-sdk/groq"
 import { getAnalysisById, saveChatMessage, getChatMessages } from "@/lib/db"
 import type { ChatMessage } from "@/lib/types"
 import { nanoid } from "nanoid"
@@ -55,7 +56,7 @@ ${analysis.riskFlags.map((f) => `- [${f.severity.toUpperCase()}] ${f.text}`).joi
 Answer questions about this repository's architecture, dependencies, and code quality. Be concise and precise. If you don't know something specific about the codebase, say so rather than guessing.`
 
     const result = streamText({
-      model: "anthropic/claude-sonnet-4.6",
+      model: groq("llama-3.3-70b-versatile"),
       system: systemPrompt,
       messages: [...priorMessages, { role: "user", content }],
       abortSignal: req.signal,
@@ -78,8 +79,11 @@ Answer questions about this repository's architecture, dependencies, and code qu
       onError: (error) => {
         const message = error instanceof Error ? error.message : String(error)
         console.error("[chat] stream error:", message)
-        if (/credit card|customer_verification|free credits/i.test(message)) {
-          return "AI chat is unavailable: the Vercel AI Gateway needs a valid credit card on file to unlock your free credits. Add one in your Vercel dashboard under AI, then try again."
+        if (/api key|unauthor|401|invalid_api_key/i.test(message)) {
+          return "AI chat is unavailable: the Groq API key is missing or invalid. Add a valid GROQ_API_KEY in your project settings, then try again."
+        }
+        if (/rate.?limit|429|quota/i.test(message)) {
+          return "AI chat hit Groq's rate limit. Wait a moment and try again."
         }
         return `AI chat failed: ${message}`
       },
