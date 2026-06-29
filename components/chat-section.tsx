@@ -1,24 +1,32 @@
 "use client"
 
-import type { ChatMessage } from "@/lib/mock-data"
+import type { ChatMessage } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { SendHorizonal } from "lucide-react"
-import { useState } from "react"
+import { Loader2, SendHorizonal } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 
 export function ChatSection({
   messages,
   onSend,
+  isStreaming = false,
 }: {
   messages: ChatMessage[]
   onSend: (content: string) => void
+  isStreaming?: boolean
 }) {
   const [draft, setDraft] = useState("")
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  // Auto-scroll to bottom on new messages or stream updates
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" })
+  }, [messages])
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const trimmed = draft.trim()
-    if (!trimmed) return
+    if (!trimmed || isStreaming) return
     onSend(trimmed)
     setDraft("")
   }
@@ -26,6 +34,11 @@ export function ChatSection({
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col">
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto pb-4">
+        {messages.length === 0 && (
+          <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+            Ask anything about the repository architecture, dependencies, or code quality.
+          </div>
+        )}
         {messages.map((msg) => (
           <div
             key={msg.id}
@@ -46,6 +59,7 @@ export function ChatSection({
             </div>
           </div>
         ))}
+        <div ref={bottomRef} />
       </div>
 
       <form
@@ -56,10 +70,15 @@ export function ChatSection({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Ask about the architecture, dependencies, or structure..."
-          className="h-10 flex-1 rounded-md border border-border bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          disabled={isStreaming}
+          className="h-10 flex-1 rounded-md border border-border bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
-        <Button type="submit" size="icon" disabled={!draft.trim()}>
-          <SendHorizonal className="h-4 w-4" />
+        <Button type="submit" size="icon" disabled={!draft.trim() || isStreaming}>
+          {isStreaming ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <SendHorizonal className="h-4 w-4" />
+          )}
           <span className="sr-only">Send message</span>
         </Button>
       </form>

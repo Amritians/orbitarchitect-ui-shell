@@ -6,14 +6,10 @@ import { ArchitectureSection } from "@/components/architecture-section"
 import { DependenciesSection } from "@/components/dependencies-section"
 import { ChatSection } from "@/components/chat-section"
 import { Button } from "@/components/ui/button"
-import {
-  MOCK_ANALYSIS,
-  MOCK_CHAT,
-  type AnalysisResult,
-  type ChatMessage,
-} from "@/lib/mock-data"
+import type { AnalysisResult, ChatMessage } from "@/lib/types"
 import { AlertCircle, GitBranch, Loader2, Search } from "lucide-react"
 import { useState } from "react"
+import { nanoid } from "nanoid"
 
 type Status = "empty" | "loading" | "error" | "loaded"
 
@@ -31,43 +27,139 @@ export default function Page() {
   const [errorMessage, setErrorMessage] = useState("")
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [isChatStreaming, setIsChatStreaming] = useState(false)
 
-  function handleAnalyze(e: React.FormEvent) {
+  async function handleAnalyze(e: React.FormEvent) {
     e.preventDefault()
     const trimmed = repoUrl.trim()
 
     if (!/^https?:\/\/github\.com\/[^/]+\/[^/]+/.test(trimmed)) {
       setStatus("error")
       setErrorMessage(
-        "That doesn't look like a valid GitHub repository URL. Try https://github.com/owner/repo.",
+        "That doesn't look like a valid GitHub repository URL. Try https://github.com/owner/repo"
       )
       return
     }
 
     setStatus("loading")
     setErrorMessage("")
+    setMessages([])
 
-    // Mock async analysis
-    window.setTimeout(() => {
-      setAnalysis(MOCK_ANALYSIS)
-      setMessages(MOCK_CHAT)
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoUrl: trimmed }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        setStatus("error")
+        setErrorMessage(data?.error ?? "Analysis failed. Please try again.")
+        return
+      }
+
+      setAnalysis(data as AnalysisResult)
       setStatus("loaded")
       setActiveSection("overview")
-    }, 1800)
+    } catch (err: any) {
+      setStatus("error")
+      setErrorMessage(err?.message ?? "Network error. Please try again.")
+    }
   }
 
-  function handleSend(content: string) {
+  async function handleSend(content: string) {
+    if (!analysis || isChatStreaming) return
+
     const now = Date.now()
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${now}`, role: "user", content },
-      {
-        id: `a-${now}`,
-        role: "assistant",
-        content:
-          "Based on the analyzed structure, this part of the codebase is wired through the core server runtime. (This is a placeholder response — the live assistant is grounded in the repository analysis.)",
-      },
-    ])
+    const userMsg: ChatMessage = {
+      id: nanoid(),
+      role: "user",
+      content,
+      createdAt: now,
+    }
+
+    // Placeholder assistant message that will be filled by the stream
+    const assistantId = nanoid()
+    const assistantMsg: ChatMessage = {
+      id: assistantId,
+      role: "assistant",
+      content: "",
+      createdAt: now + 1,
+    }
+
+    setMessages((prev) => [...prev, userMsg, assistantMsg])
+    setIsChatStreaming(true)
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          analysisId: analysis.analysisId,
+          message: content,
+        }),
+      })
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}))
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, content: errData?.error ?? "Something went wrong." }
+              : m
+          )
+        )
+        return
+      }
+
+      // Parse AI SDK v6 UIMessageStream SSE format
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let accumulated = ""
+      let buffer = ""
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split("\n")
+        buffer = lines.pop() ?? ""
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith("data:")) continue
+          const data = trimmed.slice(5).trim()
+          if (data === "[DONE]") break
+          try {
+            const parsed = JSON.parse(data)
+            // AI SDK v6: { type: "text-delta", delta: "..." }
+            if (parsed?.type === "text-delta" && typeof parsed.delta === "string") {
+              accumulated += parsed.delta
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId ? { ...m, content: accumulated } : m
+                )
+              )
+            }
+          } catch {
+            // skip malformed SSE chunks
+          }
+        }
+      }
+    } catch (err: any) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? { ...m, content: "Network error. Please try again." }
+            : m
+        )
+      )
+    } finally {
+      setIsChatStreaming(false)
+    }
   }
 
   return (
@@ -111,14 +203,15 @@ export default function Page() {
               </p>
               <p className="max-w-sm text-sm leading-relaxed">
                 OrbitArchitect will analyze the repository and generate an
-                architecture map, risk insights, and an AI assistant.
+                architecture map, risk insights, and an AI assistant grounded
+                in the codebase.
               </p>
             </div>
           )}
 
           {status === "loading" && (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
-              <Loader2 className="h-8 w-8 animate-spin text-brand" />
+              <Loader2 className="h-8 w-8 animate-spin text-[var(--color-brand)]" />
               <p className="text-sm">Analyzing repository...</p>
             </div>
           )}
@@ -160,7 +253,11 @@ export default function Page() {
                   <DependenciesSection analysis={analysis} />
                 )}
                 {activeSection === "chat" && (
-                  <ChatSection messages={messages} onSend={handleSend} />
+                  <ChatSection
+                    messages={messages}
+                    onSend={handleSend}
+                    isStreaming={isChatStreaming}
+                  />
                 )}
               </div>
             </div>

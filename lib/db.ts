@@ -4,15 +4,15 @@ import {
   PutCommand,
   GetCommand,
   QueryCommand,
-  ScanCommand,
 } from "@aws-sdk/lib-dynamodb"
 import { awsCredentialsProvider } from "@vercel/functions/oidc"
 import type { AnalysisResult, ChatMessage } from "./types"
 
-const TABLE = process.env.DYNAMODB_TABLE_NAME!
-const PK = process.env.DYNAMODB_TABLE_PARTITION_KEY || "analysisId"
+// ── Client ────────────────────────────────────────────────────────────────────
 
-const client = new DynamoDBClient({
+const TABLE = process.env.DYNAMODB_TABLE_NAME!
+
+const rawClient = new DynamoDBClient({
   region: process.env.AWS_REGION,
   credentials: awsCredentialsProvider({
     roleArn: process.env.AWS_ROLE_ARN!,
@@ -20,21 +20,44 @@ const client = new DynamoDBClient({
   }),
 })
 
-const db = DynamoDBDocumentClient.from(client, {
+const db = DynamoDBDocumentClient.from(rawClient, {
   marshallOptions: { removeUndefinedValues: true },
 })
 
+// ── Single-table key design ───────────────────────────────────────────────────
+//
+//  Analysis record  │  PK = "ANALYSIS#<analysisId>"   SK = "META"
+//  Repo lookup      │  PK = "REPO#<repoId>"           SK = "META"
+//  Chat message     │  PK = "ANALYSIS#<analysisId>"   SK = "MSG#<ts_padded>#<id>"
+//
+// Querying PK = ANALYSIS#<id> AND begins_with(SK, "MSG#") returns all
+// messages for a session sorted by creation time — cheap and keyspace-safe.
+
+const analysisPK = (id: string) => `ANALYSIS#${id}`
+const repoPK = (repoId: string) => `REPO#${repoId}`
+const META = "META"
+const msgSK = (createdAt: number, id: string) =>
+  `MSG#${String(createdAt).padStart(16, "0")}#${id}`
+
 // ── Analyses ──────────────────────────────────────────────────────────────────
 
-export async function saveAnalysis(analysis: AnalysisResult): Promise<void> {
+export async function saveAnalysis(a: AnalysisResult): Promise<void> {
+  // Write main analysis record
+  await db.send(
+    new PutCommand({
+      TableName: TABLE,
+      Item: { PK: analysisPK(a.analysisId), SK: META, ...a },
+    })
+  )
+  // Write repo → analysisId index record
   await db.send(
     new PutCommand({
       TableName: TABLE,
       Item: {
-        [PK]: analysis.analysisId,
-        // store repoId as a top-level attribute for the lookup scan below
-        repoId: analysis.repoId,
-        ...analysis,
+        PK: repoPK(a.repoId),
+        SK: META,
+        analysisId: a.analysisId,
+        createdAt: a.createdAt,
       },
     })
   )
@@ -46,40 +69,29 @@ export async function getAnalysisById(
   const result = await db.send(
     new GetCommand({
       TableName: TABLE,
-      Key: { [PK]: analysisId },
+      Key: { PK: analysisPK(analysisId), SK: META },
     })
   )
-  return (result.Item as AnalysisResult) ?? null
+  if (!result.Item) return null
+  const { PK: _pk, SK: _sk, ...item } = result.Item
+  return item as AnalysisResult
 }
 
-/**
- * Scan for an existing analysis by repoId.
- * Cheap for now (single-table, small dataset). Add a GSI on repoId if the
- * table grows large.
- */
 export async function getAnalysisByRepoId(
   repoId: string
 ): Promise<AnalysisResult | null> {
-  const result = await db.send(
-    new ScanCommand({
+  const lookup = await db.send(
+    new GetCommand({
       TableName: TABLE,
-      FilterExpression: "repoId = :rid AND attribute_not_exists(#sk)",
-      ExpressionAttributeNames: { "#sk": "messageId" },
-      ExpressionAttributeValues: { ":rid": repoId },
-      Limit: 1,
+      Key: { PK: repoPK(repoId), SK: META },
     })
   )
-  const items = result.Items ?? []
-  return items.length > 0 ? (items[0] as AnalysisResult) : null
+  if (!lookup.Item?.analysisId) return null
+  return getAnalysisById(lookup.Item.analysisId as string)
 }
 
 // ── Chat messages ─────────────────────────────────────────────────────────────
 
-/**
- * Chat messages are stored in the same table.
- * Each item's PK is `msg#<analysisId>#<messageId>` so they sort together
- * but never collide with the analysis item.
- */
 export async function saveChatMessage(
   analysisId: string,
   message: ChatMessage
@@ -88,10 +100,8 @@ export async function saveChatMessage(
     new PutCommand({
       TableName: TABLE,
       Item: {
-        [PK]: `msg#${analysisId}#${message.id}`,
-        repoId: `msg#${analysisId}`,
-        messageId: message.id,
-        analysisId,
+        PK: analysisPK(analysisId),
+        SK: msgSK(message.createdAt, message.id),
         ...message,
       },
     })
@@ -101,14 +111,17 @@ export async function saveChatMessage(
 export async function getChatMessages(
   analysisId: string
 ): Promise<ChatMessage[]> {
-  // Scan for all message items belonging to this analysis
   const result = await db.send(
-    new ScanCommand({
+    new QueryCommand({
       TableName: TABLE,
-      FilterExpression: "analysisId = :aid AND attribute_exists(messageId)",
-      ExpressionAttributeValues: { ":aid": analysisId },
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      ExpressionAttributeValues: {
+        ":pk": analysisPK(analysisId),
+        ":prefix": "MSG#",
+      },
     })
   )
-  const items = (result.Items ?? []) as ChatMessage[]
-  return items.sort((a, b) => a.createdAt - b.createdAt)
+  return ((result.Items ?? []) as any[]).map(
+    ({ PK: _pk, SK: _sk, ...item }) => item as ChatMessage
+  )
 }

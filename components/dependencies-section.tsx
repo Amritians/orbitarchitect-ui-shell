@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "@/lib/mock-data"
+import type { AnalysisResult } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { AlertTriangle } from "lucide-react"
 

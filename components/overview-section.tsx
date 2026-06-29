@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "@/lib/mock-data"
+import type { AnalysisResult } from "@/lib/types"
 import { FileText } from "lucide-react"
 
 export function OverviewSection({ analysis }: { analysis: AnalysisResult }) {
