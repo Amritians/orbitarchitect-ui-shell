@@ -60,6 +60,7 @@ Answer questions about this repository's architecture, dependencies, and code qu
       messages: [...priorMessages, { role: "user", content }],
       abortSignal: req.signal,
       onFinish: async ({ text }) => {
+        if (!text) return
         const assistantMessage: ChatMessage = {
           id: nanoid(),
           role: "assistant",
@@ -72,6 +73,16 @@ Answer questions about this repository's architecture, dependencies, and code qu
 
     return result.toUIMessageStreamResponse({
       consumeSseStream: consumeStream,
+      // Surface the real reason to the client instead of a generic
+      // "An error occurred." so users know what to fix.
+      onError: (error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error("[chat] stream error:", message)
+        if (/credit card|customer_verification|free credits/i.test(message)) {
+          return "AI chat is unavailable: the Vercel AI Gateway needs a valid credit card on file to unlock your free credits. Add one in your Vercel dashboard under AI, then try again."
+        }
+        return `AI chat failed: ${message}`
+      },
     })
   } catch (err: any) {
     console.error("[chat] error:", err?.message ?? err)
