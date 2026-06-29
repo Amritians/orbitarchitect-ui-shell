@@ -173,3 +173,113 @@
     @apply font-sans;
   }
 }
+
+/* ── Motion ──────────────────────────────────────────────────────────────── */
+
+@keyframes orbit-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orbit-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes orbit-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-brand) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.animate-fade-up {
+  animation: orbit-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-in {
+  animation: orbit-fade-in 0.4s ease-out both;
+}
+
+.animate-scale-in {
+  animation: orbit-scale-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Staggered children: apply incremental delays */
+.stagger > * {
+  animation: orbit-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stagger > *:nth-child(1) { animation-delay: 0.04s; }
+.stagger > *:nth-child(2) { animation-delay: 0.09s; }
+.stagger > *:nth-child(3) { animation-delay: 0.14s; }
+.stagger > *:nth-child(4) { animation-delay: 0.19s; }
+.stagger > *:nth-child(5) { animation-delay: 0.24s; }
+.stagger > *:nth-child(6) { animation-delay: 0.29s; }
+.stagger > *:nth-child(7) { animation-delay: 0.34s; }
+.stagger > *:nth-child(8) { animation-delay: 0.39s; }
+.stagger > *:nth-child(n + 9) { animation-delay: 0.42s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-fade-in,
+  .animate-scale-in,
+  .stagger > * {
+    animation: none !important;
+  }
+}
+
+/* ── React Flow theming ──────────────────────────────────────────────────── */
+
+.react-flow__edge-path {
+  transition: stroke 0.2s ease;
+}
+.react-flow__node {
+  transition: transform 0.15s ease;
+}
+.react-flow .react-flow__controls {
+  box-shadow: none !important;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.react-flow .react-flow__controls-button {
+  background: var(--color-card) !important;
+  border-bottom: 1px solid var(--color-border) !important;
+  color: var(--color-foreground) !important;
+}
+.react-flow .react-flow__controls-button:hover {
+  background: var(--color-muted) !important;
+}
+.react-flow .react-flow__controls-button svg {
+  fill: var(--color-foreground) !important;
+  max-width: 14px;
+  max-height: 14px;
+}
+.react-flow__attribution {
+  display: none !important;
+}

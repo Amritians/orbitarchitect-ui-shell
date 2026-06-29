@@ -39,26 +39,38 @@ export function ChatSection({
             Ask anything about the repository architecture, dependencies, or code quality.
           </div>
         )}
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={cn(
-              "flex",
-              msg.role === "user" ? "justify-end" : "justify-start",
-            )}
-          >
+        {messages.map((msg) => {
+          const isEmptyAssistant =
+            msg.role === "assistant" && !msg.content && isStreaming
+          return (
             <div
+              key={msg.id}
               className={cn(
-                "max-w-[80%] rounded-lg px-4 py-2.5 text-sm leading-relaxed",
-                msg.role === "user"
-                  ? "bg-brand text-brand-foreground"
-                  : "border border-border bg-card text-card-foreground",
+                "animate-fade-up flex",
+                msg.role === "user" ? "justify-end" : "justify-start",
               )}
             >
-              {msg.content}
+              <div
+                className={cn(
+                  "max-w-[80%] rounded-lg px-4 py-2.5 text-sm leading-relaxed",
+                  msg.role === "user"
+                    ? "bg-brand text-brand-foreground"
+                    : "border border-border bg-card text-card-foreground",
+                )}
+              >
+                {isEmptyAssistant ? (
+                  <span className="flex items-center gap-1 py-0.5">
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground" />
+                  </span>
+                ) : (
+                  msg.content
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
         <div ref={bottomRef} />
       </div>
 

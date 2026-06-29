@@ -241,7 +241,7 @@ export default function Page() {
         {/* Content area */}
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           {status === "empty" && (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-muted-foreground">
+            <div className="animate-fade-up flex h-full flex-col items-center justify-center gap-3 text-center text-muted-foreground">
               <GitBranch className="h-10 w-10" />
               <p className="text-base font-medium text-foreground">
                 Paste a GitHub URL to get started
@@ -262,7 +262,7 @@ export default function Page() {
           )}
 
           {status === "error" && (
-            <div className="flex flex-col gap-4">
+            <div className="animate-fade-up flex flex-col gap-4">
               <div
                 role="alert"
                 className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
@@ -282,14 +282,14 @@ export default function Page() {
 
           {status === "loaded" && analysis && (
             <div className="flex h-full flex-col">
-              <h1 className="mb-6 shrink-0 text-lg font-semibold tracking-tight text-foreground">
+              <h1 className="animate-fade-up mb-6 shrink-0 text-lg font-semibold tracking-tight text-foreground">
                 {SECTION_TITLES[activeSection]}
                 <span className="ml-2 text-sm font-normal text-muted-foreground">
                   {analysis.owner}/{analysis.name}
                 </span>
               </h1>
 
-              <div className="min-h-0 flex-1">
+              <div key={activeSection} className="animate-fade-in min-h-0 flex-1">
                 {activeSection === "overview" && (
                   <OverviewSection analysis={analysis} />
                 )}

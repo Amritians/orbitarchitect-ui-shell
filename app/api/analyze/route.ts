@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { generateText } from "ai"
+import { groq } from "@ai-sdk/groq"
 import { analyzeRepo } from "@/lib/github"
 import { saveAnalysis, getAnalysisByRepoId } from "@/lib/db"
 
@@ -15,7 +16,7 @@ async function generateNarrativeSummary(result: {
 }): Promise<string> {
   try {
     const { text } = await generateText({
-      model: "anthropic/claude-sonnet-4.6",
+      model: groq("llama-3.3-70b-versatile"),
       system:
         "You are a senior software architect. Write a concise, factual 2-3 sentence overview of a GitHub repository for an engineering audience. No marketing language, no bullet points, no headings.",
       prompt: `Repository: ${result.owner}/${result.name}
